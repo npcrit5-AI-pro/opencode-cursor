@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@opencode/cursor",
+  "version": "0.1.0",
+  "description": "Cursor integration for opencode-cursor: Cloud Agents API client, local cursor-agent runner, CLI helpers, agent tools and slash command",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sst/opencode.git"
+  },
+  "exports": {
+    "./api": "./src/api.ts",
+    "./auth": "./src/auth.ts",
+    "./git": "./src/git.ts",
+    "./local": "./src/local.ts",
+    "./remote": "./src/remote.ts",
+    "./store": "./src/store.ts",
+    "./sync": "./src/sync.ts",
+    "./display": "./src/display.ts",
+    "./plugin": "./src/plugin.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@opencode/ai": "workspace:*",
+    "@opencode/plugin": "workspace:*",
+    "@opencode/schema": "workspace:*",
+    "@opencode/util": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@tsconfig/bun": "catalog:",
+    "@types/bun": "catalog:"
+  }
+}

@@ -3,7 +3,11 @@ import { describeConnection, type ResolvedApiKey } from "./auth.js";
 import type { AgentDisplay } from "./remote.js";
 import type { AgentRecord } from "./store.js";
 
-export function statusLine(resolved: ResolvedApiKey | undefined, agentBinAvailable?: boolean): string {
+export function statusLine(
+  resolved: ResolvedApiKey | undefined,
+  agentBinAvailable?: boolean,
+  defaultModel?: string,
+): string {
   const lines = [describeConnection(resolved)];
   if (agentBinAvailable !== undefined) {
     lines.push(
@@ -11,6 +15,9 @@ export function statusLine(resolved: ResolvedApiKey | undefined, agentBinAvailab
         ? "Local runner: available (`agent` CLI found; local mode edits this directory live)"
         : "Local runner: unavailable (`agent` CLI not found; remote mode only until installed)",
     );
+  }
+  if (defaultModel !== undefined) {
+    lines.push(`Default model: ${defaultModel || "not set"}`);
   }
   return lines.join("\n");
 }
@@ -66,14 +73,35 @@ export function formatLocalDetail(record: AgentRecord): string {
   return lines.join("\n");
 }
 
+/** Short `owner/repo` label for a git remote URL (https or scp-style). Empty when unparseable. */
+export function shortRepoLabel(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  const cleaned = url.trim().replace(/\.git$/, "");
+  if (!cleaned) return undefined;
+  const scp = cleaned.match(/^git@[^:]+:(.+)$/);
+  const path = scp?.[1] ?? cleaned.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "").replace(/^[^/]+\//, "");
+  const segments = path.split("/").filter((segment) => segment.length > 0);
+  if (segments.length < 2) return undefined;
+  return segments.slice(-2).join("/");
+}
+
 /** Translates `/cursor …` invocations into tool-use instructions for the local agent. */
 export function cursorCommandInstruction(text: string): string {
   const [sub, ...rest] = text.split(/\s+/);
   const arg = rest.join(" ").trim();
   switch ((sub ?? "").toLowerCase()) {
-    case "launch":
-      if (!arg) return cursorHelp("`/cursor launch` needs a prompt, e.g. `/cursor launch Add a README --remote`.");
-      return `Use the cursor_launch_agent tool to run this task. Parse a trailing "--remote" flag as mode "remote" (default mode "local"): ${arg}`;
+    case "launch": {
+      if (!arg)
+        return cursorHelp("`/cursor launch` needs a prompt, e.g. `/cursor launch Add a README --model auto --remote`.");
+      const flags = parseLaunchFlags(arg);
+      if (!flags.prompt)
+        return cursorHelp("`/cursor launch` needs a prompt, e.g. `/cursor launch Add a README --model auto --remote`.");
+      const model = flags.model ? ` and model "${flags.model}"` : "";
+      return (
+        `Use the cursor_launch_agent tool with mode "${flags.remote ? "remote" : "local"}"${model} ` +
+        `for this task: ${flags.prompt}`
+      );
+    }
     case "list":
       return "Use the cursor_list_agents tool and report the table (mode, status, path/branch, links).";
     case "status":
@@ -97,7 +125,19 @@ export function cursorCommandInstruction(text: string): string {
 function cursorHelp(problem: string): string {
   return [
     problem,
-    "Available: `/cursor launch <prompt> [--remote]` (default edits this directory live), `/cursor list`, `/cursor status <id>`, `/cursor followup <id> <message>`, `/cursor stop <id>`, `/cursor pull <id>`.",
+    "Available: `/cursor launch <prompt> [--model <id>] [--remote]` (default edits this directory live), `/cursor list`, `/cursor status <id>`, `/cursor followup <id> <message>`, `/cursor stop <id>`, `/cursor pull <id>`.",
     "Equivalent CLI: `opencode cursor launch|list|status|followup|stop|pull|connect`.",
   ].join(" ");
+}
+
+/** Splits `--remote` / `--model <id>` flags (anywhere) from the task prompt. */
+function parseLaunchFlags(arg: string): { prompt: string; remote: boolean; model?: string } {
+  const remote = /(^|\s)--remote(\s|$)/.test(arg);
+  const model = arg.match(/(^|\s)--model\s+(\S+)/)?.[2];
+  const prompt = arg
+    .replace(/(^|\s)--remote(\s|$)/g, " ")
+    .replace(/(^|\s)--model\s+\S+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return model === undefined ? { prompt, remote } : { prompt, remote, model };
 }

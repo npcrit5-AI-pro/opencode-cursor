@@ -76,6 +76,7 @@ import { claim } from "./util/highlights"
 import { DialogThemeList } from "./component/dialog-theme-list"
 import { DialogHelp } from "./ui/dialog-help"
 import { DialogAgent } from "./component/dialog-agent"
+import { DialogCursorMenu } from "./component/dialog-cursor"
 import { DialogSessionList } from "./component/dialog-session-list"
 import { DialogOpen, DialogOpenKey, moveOpenSession } from "./component/dialog-open"
 import { SessionTabs } from "./component/session-tabs"
@@ -973,6 +974,30 @@ function App() {
         slash: { name: "agents" },
         run: () => {
           dialog.replace(() => <DialogAgent />)
+        },
+      },
+      {
+        name: "cursor.menu",
+        title: "Cursor agents",
+        description: "Native menu: new agent, pick model, my agents, ask, connect",
+        category: "Agent",
+        slash: { name: "cursor", arguments: true as const },
+        run: (input?: string) => {
+          const text = (input ?? "").trim()
+          if (!text) {
+            dialog.replace(() => <DialogCursorMenu />)
+            return
+          }
+          const current = route.data
+          if (current.type !== "session") {
+            dialog.replace(() => <DialogCursorMenu />)
+            toast.show({
+              message: "Open a session first for typed /cursor commands — pick an option instead",
+              variant: "info",
+            })
+            return
+          }
+          void client.api.session.command({ sessionID: current.sessionID, name: "cursor", text }).catch(toast.error)
         },
       },
       {

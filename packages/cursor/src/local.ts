@@ -12,6 +12,7 @@
  * Docs: https://cursor.com/docs/cli/headless
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { dataDir } from "./auth.js";
@@ -24,8 +25,47 @@ export interface SpawnFn {
   (
     command: string,
     args: string[],
-    options: { cwd: string; env: NodeJS.ProcessEnv },
+    options: { cwd: string; env: NodeJS.ProcessEnv; shell?: boolean },
   ): ChildProcess;
+}
+
+/**
+ * Where to find the `agent` CLI. On win32 the binary is `agent.cmd`
+ * (or `agent.exe`); plain `spawn("agent")` cannot run it, so resolve the
+ * full path via PATH/PATHEXT and use a shell for script shims.
+ */
+export interface AgentSpawnTarget {
+  command: string;
+  shell: boolean;
+}
+
+export function agentSpawnTarget(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): AgentSpawnTarget {
+  if (platform !== "win32") return { command: AGENT_BIN, shell: false };
+  const found = findAgentOnPath(env);
+  if (found && !/\.(cmd|bat|ps1)$/i.test(found)) return { command: found, shell: false };
+  if (found) return { command: found, shell: true };
+  return { command: AGENT_BIN, shell: true };
+}
+
+function findAgentOnPath(env: NodeJS.ProcessEnv): string | undefined {
+  const pathValue = env.PATH ?? env.Path;
+  if (!pathValue) return undefined;
+  const extensions = (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((ext) => ext.length > 0);
+  for (const dir of pathValue.split(";")) {
+    if (!dir) continue;
+    for (const extension of extensions) {
+      const candidate = path.join(dir, `agent${extension.toLowerCase()}`);
+      try {
+        if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+      } catch {
+        // Unreadable entries are skipped.
+      }
+    }
+  }
+  return undefined;
 }
 
 export interface LocalLaunchInput {
@@ -37,6 +77,7 @@ export interface LocalLaunchInput {
   extraArgs?: string[];
   spawnFn?: SpawnFn;
   env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
 }
 
 export interface LocalLaunchHandle {
@@ -70,10 +111,18 @@ export function logFileFor(id: string, home?: string): string {
 }
 
 /** Best-effort availability probe for the `agent` binary. */
-export async function isAgentCliAvailable(spawnFn: SpawnFn = spawn as unknown as SpawnFn): Promise<boolean> {
+export async function isAgentCliAvailable(
+  spawnFn: SpawnFn = spawn as unknown as SpawnFn,
+  options?: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv },
+): Promise<boolean> {
+  const target = agentSpawnTarget(options?.platform, options?.env);
   return new Promise((resolve) => {
     try {
-      const child = spawnFn(AGENT_BIN, ["--version"], { cwd: process.cwd(), env: process.env });
+      const child = spawnFn(target.command, ["--version"], {
+        cwd: process.cwd(),
+        env: options?.env ?? process.env,
+        shell: target.shell,
+      });
       const timer = setTimeout(() => {
         try {
           child.kill();
@@ -132,9 +181,11 @@ export async function launchLocalAgent(input: LocalLaunchInput): Promise<LocalLa
   const log = await fs.open(logFile, "w");
 
   const args = buildAgentArgs(input);
-  const child = (input.spawnFn ?? (spawn as unknown as SpawnFn))(AGENT_BIN, args, {
+  const target = agentSpawnTarget(input.platform, input.env);
+  const child = (input.spawnFn ?? (spawn as unknown as SpawnFn))(target.command, args, {
     cwd: input.cwd,
     env: input.env ?? process.env,
+    shell: target.shell,
   });
 
   const record: AgentRecord = {

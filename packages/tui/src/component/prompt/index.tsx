@@ -16,7 +16,11 @@ import { useTheme, useThemes } from "../../context/theme"
 import { tint } from "../../theme/color"
 import { createAnimatable, tween } from "../../ui/animation"
 import { EmptyBorder, SplitBorder } from "../../ui/border"
-import { useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
+import { useTuiApp, useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
+import { useStorage } from "../../context/storage"
+import { getRepoUrl } from "@opencode/cursor/git"
+import { shortRepoLabel } from "@opencode/cursor/display"
+import { writeDefaultMode, type CursorLaunchMode } from "@opencode/cursor/config"
 import { useClipboard } from "../../context/clipboard"
 import { Spinner } from "../spinner"
 import { useClient } from "../../context/client"
@@ -195,6 +199,7 @@ export function Prompt(props: PromptProps) {
   const muted = () => leader() || props.muted
   const local = useLocal()
   const paths = useTuiPaths()
+  const app = useTuiApp()
   const terminalEnvironment = useTuiTerminalEnvironment()
   const clipboard = useClipboard()
   const client = useClient()
@@ -310,6 +315,13 @@ export function Prompt(props: PromptProps) {
             return
           }
           if (sourceProjectID) directoryRecents.touch(sourceProjectID, directory)
+        },
+      },
+      {
+        id: "cursor.location.toggle",
+        title: "Toggle where Cursor agents run (this PC or Cursor Cloud)",
+        run: () => {
+          void toggleCursorLocation()
         },
       },
     ],
@@ -1699,6 +1711,45 @@ export function Prompt(props: PromptProps) {
     const branch = data.location.vcs.info(location)?.branch.current
     return branch ? `${directory}:${branch}` : directory
   })
+  const storage = useStorage()
+  const [cursorSettings, updateCursorSettings] = storage.store("cursor", {
+    initial: { defaultModel: "", defaultMode: "local" },
+  })
+  const cursorMode = createMemo((): CursorLaunchMode => (cursorSettings.defaultMode === "remote" ? "remote" : "local"))
+  const [cursorOrigin, setCursorOrigin] = createSignal<string | undefined>(undefined)
+  createEffect(
+    on(
+      () => footerLocation()?.directory,
+      (directory) => {
+        setCursorOrigin(undefined)
+        if (!directory) return
+        void getRepoUrl(directory)
+          .then((url) => setCursorOrigin(shortRepoLabel(url)))
+          .catch(() => setCursorOrigin(undefined))
+      },
+    ),
+  )
+  const cursorLocationLabel = createMemo(() => {
+    if (cursorMode() === "remote") return `☁ Cloud · ${cursorOrigin() ?? "repo"}`
+    const directory = footerLocation()?.directory
+    const folder = directory?.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) ?? "PC"
+    return `💻 PC · ${folder}`
+  })
+  async function toggleCursorLocation() {
+    const next: CursorLaunchMode = cursorMode() === "remote" ? "local" : "remote"
+    await updateCursorSettings((draft) => {
+      draft.defaultMode = next
+    }).catch((error: unknown) => {
+      toast.show({ title: "Could not remember the launch location", message: errorMessage(error), variant: "error" })
+    })
+    await writeDefaultMode(next, { channel: app.channel }).catch((error: unknown) => {
+      toast.show({ title: "Could not save the launch location", message: errorMessage(error), variant: "error" })
+    })
+    toast.show({
+      message: `Cursor agents will run on ${next === "remote" ? "Cursor Cloud" : "this PC"} (ctrl+l to toggle)`,
+      variant: "success",
+    })
+  }
   const [locationWidth, setLocationWidth] = createSignal(dimensions().width)
   const locationLabelDisplay = createMemo(() => {
     const label = locationLabel()
@@ -1924,6 +1975,7 @@ export function Prompt(props: PromptProps) {
                 provider={promptDisplay().providerLabel}
                 variant={promptDisplay().variant}
                 speed={promptDisplay().speed}
+                location={cursorLocationLabel()}
                 limit={limit()}
                 muted={!!muted()}
                 highlight={highlight()}

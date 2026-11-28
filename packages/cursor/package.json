@@ -12,12 +12,15 @@
   "exports": {
     "./api": "./src/api.ts",
     "./auth": "./src/auth.ts",
+    "./card": "./src/card.ts",
+    "./config": "./src/config.ts",
     "./git": "./src/git.ts",
     "./local": "./src/local.ts",
     "./remote": "./src/remote.ts",
     "./store": "./src/store.ts",
     "./sync": "./src/sync.ts",
     "./display": "./src/display.ts",
+    "./menu": "./src/menu.ts",
     "./plugin": "./src/plugin.ts"
   },
   "files": [

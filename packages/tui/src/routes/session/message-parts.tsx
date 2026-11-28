@@ -35,10 +35,12 @@ const toolDisplays = new Set([
   "todowrite",
   "question",
   "skill",
+  "cursor_launch",
 ])
 
 export function toolDisplay(tool: string) {
   const normalized = canonicalToolName(tool)
+  if (normalized === "cursor_launch_agent") return "cursor_launch"
   return toolDisplays.has(normalized) ? normalized : "generic"
 }
 

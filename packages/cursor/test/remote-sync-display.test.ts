@@ -129,6 +129,12 @@ describe("display + slash command", () => {
     expect(line).toContain("Local runner: available");
   });
 
+  test("statusLine includes default model when provided and still hides the key", () => {
+    const line = statusLine({ apiKey: "shh", source: "stored" }, true, "muse-spark-1.3");
+    expect(line).not.toContain("shh");
+    expect(line).toContain("Default model: muse-spark-1.3");
+  });
+
   test("formatAgentTable shows mode/path/link columns", () => {
     const table = formatAgentTable([
       { id: "local-a", mode: "local", path: "/repo", prompt: "p", status: "RUNNING", createdAt: "t", updatedAt: "t", sessionID: "s-1" },

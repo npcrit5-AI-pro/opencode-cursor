@@ -14,6 +14,8 @@ export function PromptMetadataRow(props: {
   variant?: string
   /** The model's selected speed; unset at its standard speed. */
   speed?: string
+  /** Where Cursor agents launch: `💻 PC · <folder>` or `☁ Cloud · <owner/repo>`. */
+  location?: string
   /** What the workspace's limits leave for the model, once it is running low. */
   limit?: { readonly text: string; readonly danger: boolean }
   muted: boolean
@@ -37,6 +39,7 @@ export function PromptMetadataRow(props: {
       provider: props.provider,
       variant: props.variant,
       speed: props.speed,
+      location: props.location,
       limit: props.limit?.text,
     })
   })
@@ -64,7 +67,25 @@ export function PromptMetadataRow(props: {
         </Show>
         <Show when={props.mode === "normal" && layout().model}>
           <box flexDirection="row" gap={1} flexGrow={1} flexShrink={1} minWidth={0}>
-            <Show when={layout().agent}>
+            <Show when={layout().location}>
+              {(location) => (
+                <>
+                  <text
+                    flexShrink={1}
+                    minWidth={0}
+                    wrapMode="none"
+                    truncate
+                    fg={fade(theme.text.muted, props.modelAlpha)}
+                  >
+                    {location()}
+                  </text>
+                  <text flexShrink={0} fg={fade(theme.text.muted, props.modelAlpha)}>
+                    ·
+                  </text>
+                </>
+              )}
+            </Show>
+            <Show when={layout().agent && !layout().location}>
               <text fg={fade(theme.text.muted, props.modelAlpha)}>·</text>
             </Show>
             <text
@@ -141,6 +162,7 @@ type Layout = {
   provider?: string
   variant?: string
   speed?: string
+  location?: string
   limit?: string
 }
 
@@ -153,12 +175,13 @@ function promptMetadataLayout(input: {
   provider: string
   variant?: string
   speed?: string
+  location?: string
   limit?: string
 }) {
   const agent = input.terminalWidth < 44 ? undefined : input.agent
   const provider = input.terminalWidth < 44 ? "" : input.provider
   const limit = input.limit
-  const selection = { variant: input.variant, speed: input.speed, limit }
+  const selection = { variant: input.variant, speed: input.speed, location: input.location, limit }
   const candidates: Layout[] = [
     { agent, auto: input.auto, model: input.model, provider, ...selection },
     { agent, model: input.model, provider, ...selection },
@@ -169,12 +192,13 @@ function promptMetadataLayout(input: {
   if (fit) return fit
 
   const prefix = agent ? `${agent} · ` : ""
+  const locationWidth = input.location ? `${input.location} · ` : ""
   const suffix = `${input.variant ? ` · ${input.variant}` : ""}${input.speed ? ` · ${input.speed}` : ""}${limit ? `  ${limit}` : ""}`
   return {
     agent,
     model: Locale.truncateWidth(
       input.model,
-      Math.max(9, input.width - stringWidth(prefix) - stringWidth(suffix)),
+      Math.max(9, input.width - stringWidth(prefix) - stringWidth(locationWidth) - stringWidth(suffix)),
     ).replace(/\s+…$/, "…"),
     ...selection,
   }
@@ -184,7 +208,8 @@ function text(input: Layout) {
   return [
     ...(input.agent ? [input.agent] : []),
     ...(input.auto ? ["auto"] : []),
-    ...(input.model ? [...(input.agent ? ["·"] : []), input.model] : []),
+    ...(input.location ? [...(input.agent ? ["·"] : []), input.location] : []),
+    ...(input.model ? [...(input.agent || input.location ? ["·"] : []), input.model] : []),
     ...(input.provider ? [input.provider] : []),
     ...(input.variant ? ["·", input.variant] : []),
     ...(input.speed ? ["·", input.speed] : []),

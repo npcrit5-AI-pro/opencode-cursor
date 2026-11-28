@@ -111,12 +111,26 @@ opencode cursor pull bc-XYZ --checkout       # fetch + checkout <branch> instead
 
 Every subcommand has `--help`. Keys are never printed by any command.
 
-## Slash command & agent tools (inside opencode TUI)
+## Using /cursor
 
-- `/cursor launch <prompt> [--remote]` — delegate the task (default: local, live edits)
-- `/cursor list` — table of agents with mode/status/path/links
-- `/cursor status <id>` — live detail incl. branch + PR link for remote agents
-- `/cursor followup <id> <message>` · `/cursor stop <id>` · `/cursor pull <id>`
+Type `/cursor` in the TUI and a menu opens — no subcommands to memorize:
+
+- New agent — type a prompt; runs locally in the current folder by default
+  (edits appear live) or hosted on Cursor Cloud with the cloud toggle.
+  Output streams in the session.
+- Pick model — choose the default Cursor model remembered for new agents
+  (recently used ids plus a fallback list; custom ids allowed).
+- My agents — running and recent agents; open one to see its stored output,
+  then send a follow-up, stop it, pull its branch, or open it in a browser.
+- Ask a question — one-off answer from a Cursor agent; changes nothing.
+- Connect Cursor account — guided key entry if not connected; the top of
+  the menu shows the connection status and the default model.
+
+Typed subcommands still work for power users
+(`/cursor launch <prompt> [--model <id>] [--remote]`, `/cursor list`,
+`/cursor status <id>`, `/cursor followup <id> <message>`, `/cursor stop <id>`,
+`/cursor pull <id>`), as do the `opencode cursor …` CLI commands.
+Keys are never printed — only where they came from.
 
 The local opencode agent itself can call five tools (registered by the built-in
 `opencode.cursor` plugin): `cursor_launch_agent`, `cursor_list_agents`,

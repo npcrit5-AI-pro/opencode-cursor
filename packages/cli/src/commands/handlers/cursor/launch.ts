@@ -8,13 +8,14 @@ import { CursorClient } from "@opencode/cursor/api";
 import { describeRemoteAgent, launchRemoteAgent } from "@opencode/cursor/remote";
 import { getBranch, getRepoUrl } from "@opencode/cursor/git";
 import { isAgentCliAvailable, launchLocalAgent } from "@opencode/cursor/local";
+import { resolveLaunchModel } from "@opencode/cursor/config";
 import { formatRemoteDetail } from "@opencode/cursor/display";
 
 export default Runtime.handler(Commands.commands.cursor.commands.launch, (input) =>
   Effect.gen(function* () {
     const prompt = input.prompt.join(" ").trim();
     if (!prompt) return yield* reportError('Provide a prompt: opencode cursor launch "<prompt>" [--remote]');
-    const model = Option.getOrUndefined(input.model);
+    const model = yield* Effect.promise(() => resolveLaunchModel(Option.getOrUndefined(input.model)));
     const cwd = process.cwd();
     if (!input.remote) {
       if (!(yield* Effect.promise(() => isAgentCliAvailable()))) {

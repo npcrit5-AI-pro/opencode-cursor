@@ -12,6 +12,7 @@
   "exports": {
     "./api": "./src/api.ts",
     "./auth": "./src/auth.ts",
+    "./card": "./src/card.ts",
     "./config": "./src/config.ts",
     "./git": "./src/git.ts",
     "./local": "./src/local.ts",

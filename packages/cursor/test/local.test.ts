@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  agentSpawnTarget,
   buildAgentArgs,
   followupLocalArgs,
   isAgentCliAvailable,
@@ -135,5 +136,60 @@ describe("local runner", () => {
     expect(refreshed.sessionID).toBe("sess-7");
     expect(refreshed.lastResult).toBe("finished work");
     expect(refreshed.status).toBe("FINISHED");
+  });
+});
+
+describe("agentSpawnTarget", () => {
+  test("uses the plain agent binary off windows", () => {
+    expect(agentSpawnTarget("linux", {})).toEqual({ command: "agent", shell: false });
+    expect(agentSpawnTarget("darwin", {})).toEqual({ command: "agent", shell: false });
+  });
+
+  test("win32 resolves agent.cmd from PATH and needs a shell", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cursor-win-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "agent.cmd"), "@echo off");
+    const env = { PATH: dir, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+    expect(agentSpawnTarget("win32", env)).toEqual({ command: join(dir, "agent.cmd"), shell: true });
+  });
+
+  test("win32 prefers agent.exe without a shell", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cursor-winexe-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "agent.exe"), "MZ");
+    const env = { PATH: dir, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+    expect(agentSpawnTarget("win32", env)).toEqual({ command: join(dir, "agent.exe"), shell: false });
+  });
+
+  test("win32 without a PATH match falls back to shell resolution", () => {
+    expect(agentSpawnTarget("win32", { PATH: "", PATHEXT: ".COM;.EXE;.BAT;.CMD" })).toEqual({
+      command: "agent",
+      shell: true,
+    });
+  });
+
+  test("launchLocalAgent passes the win32 command and shell flag to spawn", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cursor-winshell-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "agent.cmd"), "@echo off");
+    process.env.XDG_DATA_HOME = dir;
+    let captured: { command?: string; shell?: boolean } = {};
+    const spawnFn = ((command: string, _args: string[], options: { shell?: boolean }) => {
+      captured = { command, shell: options.shell };
+      const child = new FakeChild();
+      queueMicrotask(() => child.emit("exit", 0));
+      return child as never;
+    }) as unknown as SpawnFn;
+    const handle = await launchLocalAgent({
+      prompt: "hi",
+      cwd: "/work",
+      spawnFn,
+      platform: "win32",
+      env: { PATH: dir, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+    });
+    expect(captured.command).toBe(join(dir, "agent.cmd"));
+    expect(captured.shell).toBe(true);
+    await expect(handle.done).resolves.toBe("");
+    delete process.env.XDG_DATA_HOME;
   });
 });

@@ -73,6 +73,18 @@ export function formatLocalDetail(record: AgentRecord): string {
   return lines.join("\n");
 }
 
+/** Short `owner/repo` label for a git remote URL (https or scp-style). Empty when unparseable. */
+export function shortRepoLabel(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  const cleaned = url.trim().replace(/\.git$/, "");
+  if (!cleaned) return undefined;
+  const scp = cleaned.match(/^git@[^:]+:(.+)$/);
+  const path = scp?.[1] ?? cleaned.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "").replace(/^[^/]+\//, "");
+  const segments = path.split("/").filter((segment) => segment.length > 0);
+  if (segments.length < 2) return undefined;
+  return segments.slice(-2).join("/");
+}
+
 /** Translates `/cursor …` invocations into tool-use instructions for the local agent. */
 export function cursorCommandInstruction(text: string): string {
   const [sub, ...rest] = text.split(/\s+/);

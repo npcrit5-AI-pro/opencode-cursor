@@ -9,7 +9,7 @@
 
 import { CURSOR_BUILTIN_DEFAULT_MODEL } from "./config.js"
 
-export type CursorMenuItemID = "new" | "model" | "agents" | "ask" | "connect";
+export type CursorMenuItemID = "new" | "model" | "location" | "agents" | "ask" | "connect";
 
 export interface CursorMenuItem {
   id: CursorMenuItemID;
@@ -27,6 +27,11 @@ export const CURSOR_MENU_ITEMS: CursorMenuItem[] = [
     id: "model",
     title: "Pick model",
     description: "Choose the default Cursor model remembered for new agents",
+  },
+  {
+    id: "location",
+    title: "Launch location",
+    description: "Toggle where new Cursor agents run: this PC or Cursor Cloud",
   },
   {
     id: "agents",
@@ -119,6 +124,8 @@ export interface CursorMenuHeaderInput {
   source?: string;
   localAvailable?: boolean;
   defaultModel?: string;
+  /** Stored default launch location, shown so the toggle target is visible. */
+  defaultMode?: string;
 }
 
 /** Status lines for the top of the menu. Never contains a key. */
@@ -136,6 +143,11 @@ export function formatCursorMenuHeader(input: CursorMenuHeaderInput): string {
     );
   }
   lines.push(`Default model: ${input.defaultModel || "not set"}`);
+  if (input.defaultMode) {
+    lines.push(
+      `Launch location: ${input.defaultMode === "remote" ? "Cursor Cloud (toggle with ctrl+l)" : "this PC (toggle with ctrl+l)"}`,
+    );
+  }
   return lines.join("\n");
 }
 

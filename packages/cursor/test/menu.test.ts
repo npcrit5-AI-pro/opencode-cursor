@@ -17,8 +17,8 @@ import {
 } from "../src/menu.js";
 
 describe("cursor menu items", () => {
-  test("covers the five plain-language actions", () => {
-    expect(CURSOR_MENU_ITEMS.map((item) => item.id)).toEqual(["new", "model", "agents", "ask", "connect"]);
+  test("covers the six plain-language actions", () => {
+    expect(CURSOR_MENU_ITEMS.map((item) => item.id)).toEqual(["new", "model", "location", "agents", "ask", "connect"]);
     for (const item of CURSOR_MENU_ITEMS) {
       expect(item.title.length).toBeGreaterThan(0);
       expect(item.description.length).toBeGreaterThan(0);
@@ -132,5 +132,18 @@ describe("cursorAgentRow", () => {
   test("truncates long prompts", () => {
     const row = cursorAgentRow({ id: "local-1", mode: "local", status: "FINISHED", prompt: "x".repeat(200) });
     expect(row.description.length).toBeLessThanOrEqual(64);
+  });
+});
+
+describe("cursor menu header", () => {
+  test("shows the stored launch location with the toggle hint", async () => {
+    const { formatCursorMenuHeader } = await import("../src/menu.ts");
+    const cloud = formatCursorMenuHeader({ connected: true, defaultMode: "remote" });
+    expect(cloud).toContain("Launch location: Cursor Cloud");
+    expect(cloud).toContain("ctrl+l");
+    const local = formatCursorMenuHeader({ connected: true, defaultMode: "local" });
+    expect(local).toContain("Launch location: this PC");
+    const unset = formatCursorMenuHeader({ connected: true });
+    expect(unset).not.toContain("Launch location");
   });
 });

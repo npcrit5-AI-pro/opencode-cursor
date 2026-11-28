@@ -4,9 +4,12 @@ import path from "node:path"
 import { dataDir } from "./auth.js"
 
 export const CURSOR_DEFAULT_MODEL_ENV = "CURSOR_DEFAULT_MODEL"
+export const CURSOR_DEFAULT_MODE_ENV = "CURSOR_DEFAULT_MODE"
 export const CURSOR_SETTINGS_FILE = "cursor-settings.json"
 /** Built-in fallback when no default model is configured anywhere. */
 export const CURSOR_BUILTIN_DEFAULT_MODEL = "muse-spark-1.3"
+/** Launch locations for Cursor agents. `local` runs the `agent` CLI here; `remote` uses hosted Cloud Agents. */
+export type CursorLaunchMode = "local" | "remote"
 
 export function settingsFilePath(home = os.homedir()): string {
   return path.join(dataDir(home), CURSOR_SETTINGS_FILE)
@@ -30,6 +33,13 @@ export function parseDefaultModel(value: unknown): string | undefined {
   return trimmed || undefined
 }
 
+export function parseDefaultMode(value: unknown): CursorLaunchMode | undefined {
+  if (typeof value !== "string") return undefined
+  const trimmed = value.trim().toLowerCase()
+  if (trimmed === "local" || trimmed === "remote") return trimmed
+  return undefined
+}
+
 async function readJson(file: string): Promise<unknown | undefined> {
   try {
     return JSON.parse(await fs.readFile(file, "utf8"))
@@ -45,6 +55,17 @@ function defaultModelFromUnknown(raw: unknown): string | undefined {
   if (direct) return direct
   if (rec.cursor && typeof rec.cursor === "object") {
     return parseDefaultModel((rec.cursor as Record<string, unknown>).defaultModel)
+  }
+  return undefined
+}
+
+function defaultModeFromUnknown(raw: unknown): CursorLaunchMode | undefined {
+  if (!raw || typeof raw !== "object") return undefined
+  const rec = raw as Record<string, unknown>
+  const direct = parseDefaultMode(rec.defaultMode)
+  if (direct) return direct
+  if (rec.cursor && typeof rec.cursor === "object") {
+    return parseDefaultMode((rec.cursor as Record<string, unknown>).defaultMode)
   }
   return undefined
 }
@@ -82,6 +103,30 @@ export async function readDefaultModel(options?: {
   if (settingsValue) return settingsValue
 
   return defaultModelFromUnknown(await readJson(tuiCursorSettingsPath(home, options?.channel)))
+}
+
+export type ReadDefaultModeOptions = Parameters<typeof readDefaultModel>[0]
+
+/** Same precedence chain as readDefaultModel, for the launch location. */
+export async function readDefaultMode(options?: ReadDefaultModeOptions): Promise<CursorLaunchMode | undefined> {
+  const env = options?.env ?? process.env
+  const home = options?.home ?? os.homedir()
+  const cwd = options?.cwd ?? process.cwd()
+  const fromEnv = parseDefaultMode(env[CURSOR_DEFAULT_MODE_ENV])
+  if (fromEnv) return fromEnv
+
+  for (const file of projectConfigFiles(cwd)) {
+    const value = defaultModeFromUnknown(await readJson(file))
+    if (value) return value
+  }
+
+  const globalValue = defaultModeFromUnknown(await readJson(globalOpencodeConfigPath(home)))
+  if (globalValue) return globalValue
+
+  const settingsValue = defaultModeFromUnknown(await readJson(settingsFilePath(home)))
+  if (settingsValue) return settingsValue
+
+  return defaultModeFromUnknown(await readJson(tuiCursorSettingsPath(home, options?.channel)))
 }
 
 async function writeJson(file: string, value: unknown): Promise<void> {
@@ -128,4 +173,44 @@ export async function resolveLaunchModel(
   options?: Parameters<typeof readDefaultModel>[0],
 ): Promise<string> {
   return parseDefaultModel(override) ?? (await readDefaultModel(options)) ?? CURSOR_BUILTIN_DEFAULT_MODEL
+}
+
+export async function writeDefaultMode(
+  mode: CursorLaunchMode,
+  options?: { home?: string; channel?: string; includeGlobalConfig?: boolean },
+): Promise<CursorLaunchMode> {
+  const home = options?.home ?? os.homedir()
+
+  const settingsFile = settingsFilePath(home)
+  const settingsRaw = (await readJson(settingsFile)) as Record<string, unknown> | undefined
+  const settings = settingsRaw && typeof settingsRaw === "object" ? { ...settingsRaw } : {}
+  settings.defaultMode = mode
+  await writeJson(settingsFile, settings)
+
+  const tuiFile = tuiCursorSettingsPath(home, options?.channel)
+  const tuiRaw = (await readJson(tuiFile)) as Record<string, unknown> | undefined
+  const tui = tuiRaw && typeof tuiRaw === "object" ? { ...tuiRaw } : {}
+  tui.defaultMode = mode
+  await writeJson(tuiFile, tui)
+
+  if (options?.includeGlobalConfig !== false) {
+    const configFile = globalOpencodeConfigPath(home)
+    const configRaw = (await readJson(configFile)) as Record<string, unknown> | undefined
+    const config = configRaw && typeof configRaw === "object" ? { ...configRaw } : {}
+    const cursor =
+      config.cursor && typeof config.cursor === "object" ? { ...(config.cursor as Record<string, unknown>) } : {}
+    cursor.defaultMode = mode
+    config.cursor = cursor
+    await writeJson(configFile, config)
+  }
+
+  return mode
+}
+
+/** Explicit mode wins, then the stored default, then local. */
+export async function resolveLaunchMode(
+  override?: string,
+  options?: ReadDefaultModeOptions,
+): Promise<CursorLaunchMode> {
+  return parseDefaultMode(override) ?? (await readDefaultMode(options)) ?? "local"
 }

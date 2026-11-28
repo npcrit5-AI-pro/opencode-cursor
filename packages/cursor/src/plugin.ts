@@ -27,6 +27,7 @@ import { describeRemoteAgent, launchRemoteAgent } from "./remote.js";
 import { getBranch, getRepoUrl } from "./git.js";
 import {
   followupLocalArgs,
+  agentSpawnTarget,
   isAgentCliAvailable,
   launchLocalAgent,
   refreshLocalRecord,
@@ -34,7 +35,7 @@ import {
 } from "./local.js";
 import { AgentStore, type AgentRecord } from "./store.js";
 import { formatAgentTable, formatLocalDetail, formatRemoteDetail, cursorCommandInstruction } from "./display.js";
-import { resolveLaunchModel } from "./config.js";
+import { resolveLaunchModel, resolveLaunchMode } from "./config.js";
 import type { Session } from "@opencode/schema/session";
 
 const ModeInput = Schema.Literals(["local", "remote"]);
@@ -171,7 +172,7 @@ export const Plugin = define({
           execute: (input, context) =>
             Effect.gen(function* () {
               const cwd = yield* sessionDirectory(ctx, context.sessionID);
-              const mode = input.mode ?? "local";
+              const mode = input.mode ?? (yield* attempt(() => resolveLaunchMode()));
               const model = yield* attempt(() => resolveLaunchModel(input.model));
               if (mode === "local") {
                 if (!(yield* attempt(() => isAgentCliAvailable()))) {
@@ -191,7 +192,8 @@ export const Plugin = define({
                   `Launched local Cursor agent ${record.id}. ` +
                   `Working directory: ${cwd} (edits appear here live). ` +
                   `Track with cursor_agent_status { id: "${record.id}" }.`;
-                return { output: { id: record.id, mode, status: "RUNNING", detail }, content: detail };
+                const metadata = { cursorAgentID: record.id, cursorMode: mode };
+                return { output: { id: record.id, mode, status: "RUNNING", detail }, content: detail, metadata };
               }
               const { apiKey } = yield* requireKey();
               const client = new CursorClient({ apiKey });
@@ -234,7 +236,8 @@ export const Plugin = define({
               const detail =
                 `Launched remote Cursor agent ${agent.id} (run ${run.status}). URL: ${agent.url}. ` +
                 `Track with cursor_agent_status { id: "${record.id}" }.`;
-              return { output: { id: record.id, mode, status: run.status, detail }, content: detail };
+              const metadata = { cursorAgentID: record.id, cursorMode: mode };
+              return { output: { id: record.id, mode, status: run.status, detail }, content: detail, metadata };
             }).pipe(Effect.mapError((error) => (error instanceof ToolFailure ? error : failure(String(error))))),
         });
 
@@ -326,10 +329,15 @@ export const Plugin = define({
                 }
                 const { spawn } = yield* attempt(() => import("node:child_process"));
                 const args = followupLocalArgs(sessionID, input.message);
+                const target = agentSpawnTarget();
                 yield* attempt(
                   () =>
                     new Promise<void>((resolve, reject) => {
-                      const child = spawn("agent", args, { cwd: record.path, env: process.env });
+                      const child = spawn(target.command, args, {
+                        cwd: record.path,
+                        env: process.env,
+                        shell: target.shell,
+                      });
                       child.on("error", reject);
                       child.on("exit", (code) =>
                         code === 0 ? resolve() : reject(new Error(`agent follow-up exited with code ${code}`)),

@@ -410,7 +410,7 @@ export const Plugin = define({
       editor.add({
         name: "cursor",
         description:
-          "Cursor agents: `/cursor launch <prompt> [--remote]`, `/cursor list`, `/cursor status <id>`, `/cursor followup <id> <message>`, `/cursor stop <id>`, `/cursor pull <id>`. Local mode (default) edits this directory live; --remote uses hosted Cloud Agents.",
+          "Cursor agents: bare `/cursor` opens the interactive menu in the TUI; typed subcommands also work: `/cursor launch <prompt> [--model <id>] [--remote]`, `/cursor list`, `/cursor status <id>`, `/cursor followup <id> <message>`, `/cursor stop <id>`, `/cursor pull <id>`. Local mode (default) edits this directory live; --remote uses hosted Cloud Agents.",
         execute: (input) =>
           Effect.gen(function* () {
             const text = input.prompt.text.replace(/^\/cursor\s*/, "").trim();

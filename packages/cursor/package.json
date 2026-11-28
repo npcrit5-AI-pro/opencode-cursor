@@ -18,6 +18,7 @@
     "./store": "./src/store.ts",
     "./sync": "./src/sync.ts",
     "./display": "./src/display.ts",
+    "./menu": "./src/menu.ts",
     "./plugin": "./src/plugin.ts"
   },
   "files": [

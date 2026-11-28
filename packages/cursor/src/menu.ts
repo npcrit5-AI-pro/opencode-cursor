@@ -7,6 +7,8 @@
  * key: headers describe only the key *source* ("environment", "file", ...).
  */
 
+import { CURSOR_BUILTIN_DEFAULT_MODEL } from "./config.js"
+
 export type CursorMenuItemID = "new" | "model" | "agents" | "ask" | "connect";
 
 export interface CursorMenuItem {
@@ -50,6 +52,7 @@ export const CURSOR_MENU_ITEMS: CursorMenuItem[] = [
  * time; treat this list as a hint, not a contract.
  */
 export const CURSOR_FALLBACK_MODELS: string[] = [
+  CURSOR_BUILTIN_DEFAULT_MODEL,
   "auto",
   "composer-1",
   "gpt-5",

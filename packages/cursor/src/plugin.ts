@@ -34,6 +34,7 @@ import {
 } from "./local.js";
 import { AgentStore, type AgentRecord } from "./store.js";
 import { formatAgentTable, formatLocalDetail, formatRemoteDetail, cursorCommandInstruction } from "./display.js";
+import { resolveLaunchModel } from "./config.js";
 import type { Session } from "@opencode/schema/session";
 
 const ModeInput = Schema.Literals(["local", "remote"]);
@@ -171,6 +172,7 @@ export const Plugin = define({
             Effect.gen(function* () {
               const cwd = yield* sessionDirectory(ctx, context.sessionID);
               const mode = input.mode ?? "local";
+              const model = yield* attempt(() => resolveLaunchModel(input.model));
               if (mode === "local") {
                 if (!(yield* attempt(() => isAgentCliAvailable()))) {
                   return yield* new ToolFailure({
@@ -179,7 +181,7 @@ export const Plugin = define({
                   });
                 }
                 const handle = yield* attempt(() =>
-                  launchLocalAgent({ prompt: input.prompt, cwd, model: input.model, force: input.force }),
+                  launchLocalAgent({ prompt: input.prompt, cwd, model, force: input.force }),
                 ).pipe(Effect.mapError((error) => failure(String((error as Error)?.message ?? error))));
                 const record = yield* attempt(() =>
                   store.upsert({ ...handle.record, sessionID: handle.sessionID() }),
@@ -205,7 +207,7 @@ export const Plugin = define({
                 launchRemoteAgent(client, {
                   prompt: input.prompt,
                   repos: [{ url: repo, ...(ref ? { startingRef: ref } : {}) }],
-                  model: input.model,
+                  model,
                   autoCreatePR: input.autoPR,
                 }),
               ).pipe(
@@ -226,7 +228,7 @@ export const Plugin = define({
                   agentID: agent.id,
                   runID: run.id,
                   url: agent.url,
-                  model: input.model,
+                  model,
                 }),
               ).pipe(Effect.mapError((error) => failure(String((error as Error)?.message ?? error))));
               const detail =

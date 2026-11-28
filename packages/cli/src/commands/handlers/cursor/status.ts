@@ -8,6 +8,7 @@ import { CursorClient } from "@opencode/cursor/api";
 import { describeRemoteAgent } from "@opencode/cursor/remote";
 import { isAgentCliAvailable, refreshLocalRecord } from "@opencode/cursor/local";
 import { formatLocalDetail, formatRemoteDetail, statusLine } from "@opencode/cursor/display";
+import { resolveLaunchModel } from "@opencode/cursor/config";
 
 export default Runtime.handler(Commands.commands.cursor.commands.status, (input) =>
   Effect.gen(function* () {
@@ -15,7 +16,8 @@ export default Runtime.handler(Commands.commands.cursor.commands.status, (input)
     if (!id) {
       const key = yield* resolveKey().pipe(Effect.orElseSucceed(() => undefined));
       const bin = yield* Effect.promise(() => isAgentCliAvailable());
-      yield* out(statusLine(key, bin));
+      const defaultModel = yield* Effect.promise(() => resolveLaunchModel());
+      yield* out(statusLine(key, bin, defaultModel));
       const records = yield* Effect.promise(() => store.list());
       const running = records.filter((record) => record.status === "RUNNING").length;
       yield* out(`${records.length} tracked agent(s), ${running} running.`);

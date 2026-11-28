@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { resolveApiKey, CURSOR_INTEGRATION_ID } from "@opencode/cursor/auth"
+import { readDefaultModel, writeDefaultModel, CURSOR_BUILTIN_DEFAULT_MODEL } from "@opencode/cursor/config"
 import { formatLocalDetail } from "@opencode/cursor/display"
 import { isAgentCliAvailable, refreshLocalRecord } from "@opencode/cursor/local"
 import {
@@ -103,8 +104,19 @@ export function DialogCursorMenu() {
     connected: false,
   })
   const [localAvailable, setLocalAvailable] = createSignal<boolean | undefined>(undefined)
+  const [configDefault, setConfigDefault] = createSignal("")
 
   onMount(() => {
+    void readDefaultModel().then((id) => {
+      if (!id) return
+      setConfigDefault(id)
+      if (!settings.defaultModel) {
+        void updateSettings((draft) => {
+          draft.defaultModel = id
+        })
+      }
+    })
+
     void resolveApiKey({ env: process.env }).then((resolved) => {
       if (resolved) {
         setConnection({ connected: true, source: resolved.source })
@@ -126,7 +138,7 @@ export function DialogCursorMenu() {
       .catch(() => setLocalAvailable(false))
   })
 
-  const defaultModel = createMemo(() => settings.defaultModel || undefined)
+  const defaultModel = createMemo(() => settings.defaultModel || configDefault() || CURSOR_BUILTIN_DEFAULT_MODEL)
   const title = createMemo(() =>
     connection().connected ? `Cursor · connected${connection().source ? ` (${connection().source})` : ""}` : "Cursor · not connected",
   )
@@ -140,10 +152,14 @@ export function DialogCursorMenu() {
   )
 
   function saveModel(id: string) {
+    setConfigDefault(id)
     void updateSettings((draft) => {
       draft.defaultModel = id
     }).catch((error: unknown) => {
       toast.show({ title: "Could not remember model", message: errorMessage(error), variant: "error" })
+    })
+    void writeDefaultModel(id).catch((error: unknown) => {
+      toast.show({ title: "Could not save Cursor default model", message: errorMessage(error), variant: "error" })
     })
     toast.show({ message: `Default Cursor model: ${id}`, variant: "success" })
     openCursorMenu(dialog)

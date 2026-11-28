@@ -3,7 +3,11 @@ import { describeConnection, type ResolvedApiKey } from "./auth.js";
 import type { AgentDisplay } from "./remote.js";
 import type { AgentRecord } from "./store.js";
 
-export function statusLine(resolved: ResolvedApiKey | undefined, agentBinAvailable?: boolean): string {
+export function statusLine(
+  resolved: ResolvedApiKey | undefined,
+  agentBinAvailable?: boolean,
+  defaultModel?: string,
+): string {
   const lines = [describeConnection(resolved)];
   if (agentBinAvailable !== undefined) {
     lines.push(
@@ -11,6 +15,9 @@ export function statusLine(resolved: ResolvedApiKey | undefined, agentBinAvailab
         ? "Local runner: available (`agent` CLI found; local mode edits this directory live)"
         : "Local runner: unavailable (`agent` CLI not found; remote mode only until installed)",
     );
+  }
+  if (defaultModel !== undefined) {
+    lines.push(`Default model: ${defaultModel || "not set"}`);
   }
   return lines.join("\n");
 }

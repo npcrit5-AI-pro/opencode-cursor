@@ -113,6 +113,8 @@ Every subcommand has `--help`. Keys are never printed by any command.
 
 ## Slash command & agent tools (inside opencode TUI)
 
+The `/cursor` slash command hands a task to a Cursor-backed agent from inside the opencode TUI.
+
 - `/cursor launch <prompt> [--remote]` — delegate the task (default: local, live edits)
 - `/cursor list` — table of agents with mode/status/path/links
 - `/cursor status <id>` — live detail incl. branch + PR link for remote agents

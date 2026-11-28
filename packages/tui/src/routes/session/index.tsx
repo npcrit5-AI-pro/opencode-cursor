@@ -8,6 +8,7 @@ import {
   Match,
   on,
   onCleanup,
+  onMount,
   Show,
   Switch,
   type Accessor,
@@ -115,6 +116,13 @@ import { findMessageBoundary, messageNavigationSlack } from "./message-navigatio
 import { stringWidth } from "../../util/string-width"
 import { useArgs } from "../../context/args"
 import { withTimestampedFallback } from "@opencode/util/session-title-fallback"
+import { openUrl } from "@opencode/util/open"
+import { describeCursorLaunch, parseCursorAgentID } from "@opencode/cursor/card"
+import { resolveApiKey } from "@opencode/cursor/auth"
+import { CursorClient } from "@opencode/cursor/api"
+import { describeRemoteAgent, type AgentDisplay } from "@opencode/cursor/remote"
+import { AgentStore, type AgentRecord } from "@opencode/cursor/store"
+import { refreshLocalRecord } from "@opencode/cursor/local"
 import { SessionTurn } from "@opencode/util/session-turn"
 import { TextBoundary } from "@opencode/util/text-boundary"
 import { useSessionTabs, type ScrollAnchor } from "../../context/session-tabs"
@@ -2806,6 +2814,9 @@ function ToolPart(props: { part: SessionMessageAssistantTool; images?: boolean }
       <Match when={display() === "subagent"}>
         <Subagent {...toolprops} />
       </Match>
+      <Match when={display() === "cursor_launch"}>
+        <CursorLaunch {...toolprops} />
+      </Match>
       <Match when={display() === "execute"}>
         <Execute {...toolprops} />
       </Match>
@@ -3519,6 +3530,136 @@ function Subagent(props: ToolProps) {
     >
       {`${continuation() ? "Continue subagent" : `${Locale.titlecase(stringValue(props.input.agent) ?? stringValue(props.input.subagent_type) ?? "General")} Subagent`} — ${description() ?? "Subagent"}${model() ? ` · ${model()}` : ""}`}
     </InlineTool>
+  )
+}
+
+const CURSOR_CARD_POLL_MS = 2500
+
+/** In-chat status card for the `cursor_launch_agent` tool part.
+ *
+ * Shows a bordered block with a spinner while the Cursor agent runs and
+ * updates live to ✓ Finished / ✗ Failed / ■ Stopped, with the agent URL
+ * and PR link when known. Clicking an agent URL opens it in a browser.
+ */
+function CursorLaunch(props: ToolProps) {
+  const theme = useTheme()
+  const toast = useToast()
+  const [snapshot, setSnapshot] = createSignal<{ record?: AgentRecord; display?: AgentDisplay }>({})
+  const [polling, setPolling] = createSignal(true)
+
+  const input = createMemo(() => ({
+    prompt: stringValue(props.input.prompt),
+    mode: stringValue(props.input.mode),
+    model: stringValue(props.input.model),
+    ref: stringValue(props.input.ref),
+    repo: stringValue(props.input.repo),
+  }))
+  const card = createMemo(() =>
+    describeCursorLaunch({
+      input: input(),
+      metadata: { cursorAgentID: props.metadata.cursorAgentID, cursorMode: props.metadata.cursorMode },
+      output: props.output,
+      record: snapshot().record,
+      display: snapshot().display,
+    }),
+  )
+  const busy = createMemo(
+    () =>
+      props.part.state.status === "running" ||
+      props.part.state.status === "streaming" ||
+      card().status === "launching" ||
+      card().status === "running",
+  )
+  const failed = createMemo(() => props.part.state.status === "error" || card().status === "failed")
+
+  async function refresh() {
+    const id =
+      stringValue(props.metadata.cursorAgentID) ?? snapshot().record?.id ?? parseCursorAgentID(props.output)
+    if (!id) return
+    const store = new AgentStore()
+    const record = await store.get(id).catch(() => undefined)
+    if (!record) return
+    const live = record.mode === "local" ? await refreshLocalRecord(record).catch(() => record) : record
+    let display = snapshot().display
+    if (live.mode === "remote") {
+      const resolved = await resolveApiKey({ env: process.env }).catch(() => undefined)
+      if (resolved) {
+        const client = new CursorClient({ apiKey: resolved.apiKey })
+        display = await describeRemoteAgent(client, live.agentID ?? live.id).catch(() => display)
+      }
+    }
+    setSnapshot({ record: live, display })
+    const terminal = card().status
+    if (terminal === "done" || terminal === "failed" || terminal === "stopped") setPolling(false)
+  }
+
+  onMount(() => {
+    void refresh()
+    const timer = setInterval(() => {
+      if (!polling()) {
+        clearInterval(timer)
+        return
+      }
+      void refresh()
+    }, CURSOR_CARD_POLL_MS)
+    onCleanup(() => clearInterval(timer))
+  })
+
+  function openLink() {
+    const url = card().prUrl ?? card().url
+    if (!url) return
+    void openUrl(url).catch((error: unknown) => {
+      toast.show({ title: "Could not open a browser", message: errorMessage(error), variant: "error" })
+    })
+  }
+
+  const glyph = createMemo(() => {
+    if (busy()) return undefined
+    if (failed()) return "✗"
+    if (card().status === "stopped") return "■"
+    return "✓"
+  })
+  const glyphColor = createMemo(() => {
+    if (failed()) return theme.text.feedback.error.base
+    if (card().status === "stopped") return theme.text.feedback.warning.base
+    if (!busy()) return theme.text.feedback.success.base
+    return theme.text.muted
+  })
+
+  return (
+    <box paddingLeft={3} flexDirection="column" flexShrink={0}>
+      <box
+        border={["left"]}
+        customBorderChars={SplitBorder.customBorderChars}
+        borderColor={theme.decrease(theme.background.base)}
+        paddingLeft={1}
+      >
+        <box flexDirection="row" gap={1} onMouseUp={card().url || card().prUrl ? openLink : undefined}>
+          <Show when={busy()} fallback={<text fg={glyphColor()}>{glyph()}</text>}>
+            <Spinner color={theme.text.muted} />
+          </Show>
+          <text wrapMode="none" truncate>
+            {props.part.state.status === "error"
+              ? "✗ Cursor agent launch failed"
+              : (card().title ?? "Launching Cursor agent…")}
+          </text>
+        </box>
+        <Show when={props.part.state.status === "error" ? stripAnsi(props.part.state.error.message) : card().detail}>
+          {(detail) => (
+            <text fg={theme.text.muted} wrapMode="none" truncate>
+              {detail()}
+            </text>
+          )}
+        </Show>
+        <Show when={card().prUrl ?? (card().kind === "remote" ? card().url : undefined)}>
+          {(link) => (
+            <text fg={theme.text.muted} wrapMode="none" truncate>
+              {link()}
+            </text>
+          )}
+        </Show>
+      </box>
+    </box>
   )
 }
 

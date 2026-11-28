@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { resolveApiKey, CURSOR_INTEGRATION_ID } from "@opencode/cursor/auth"
-import { readDefaultModel, writeDefaultModel, CURSOR_BUILTIN_DEFAULT_MODEL } from "@opencode/cursor/config"
+import { readDefaultModel, writeDefaultModel, writeDefaultMode, CURSOR_BUILTIN_DEFAULT_MODEL, type CursorLaunchMode } from "@opencode/cursor/config"
 import { formatLocalDetail } from "@opencode/cursor/display"
 import { isAgentCliAvailable, refreshLocalRecord } from "@opencode/cursor/local"
 import {
@@ -21,6 +21,7 @@ import { AgentStore, type AgentRecord } from "@opencode/cursor/store"
 import { openUrl } from "@opencode/util/open"
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { useClient } from "../context/client"
+import { useTuiApp } from "../context/runtime"
 import { useClipboard } from "../context/clipboard"
 import { useData } from "../context/data"
 import { useLocal } from "../context/local"
@@ -97,9 +98,10 @@ export function DialogCursorMenu() {
   const client = useClient()
   const dialog = useDialog()
   const toast = useToast()
+  const app = useTuiApp()
   const storage = useStorage()
   const dispatch = useCursorDispatch()
-  const [settings, updateSettings] = storage.store("cursor", { initial: { defaultModel: "" } })
+  const [settings, updateSettings] = storage.store("cursor", { initial: { defaultModel: "", defaultMode: "local" } })
   const [connection, setConnection] = createSignal<{ connected: boolean; source?: string }>({
     connected: false,
   })
@@ -139,6 +141,7 @@ export function DialogCursorMenu() {
   })
 
   const defaultModel = createMemo(() => settings.defaultModel || configDefault() || CURSOR_BUILTIN_DEFAULT_MODEL)
+  const defaultMode = createMemo((): CursorLaunchMode => (settings.defaultMode === "remote" ? "remote" : "local"))
   const title = createMemo(() =>
     connection().connected ? `Cursor · connected${connection().source ? ` (${connection().source})` : ""}` : "Cursor · not connected",
   )
@@ -148,6 +151,7 @@ export function DialogCursorMenu() {
       source: connection().source,
       localAvailable: localAvailable(),
       defaultModel: defaultModel(),
+      defaultMode: defaultMode(),
     }),
   )
 
@@ -165,9 +169,25 @@ export function DialogCursorMenu() {
     openCursorMenu(dialog)
   }
 
+  function saveMode(mode: CursorLaunchMode) {
+    void updateSettings((draft) => {
+      draft.defaultMode = mode
+    }).catch((error: unknown) => {
+      toast.show({ title: "Could not remember launch location", message: errorMessage(error), variant: "error" })
+    })
+    void writeDefaultMode(mode, { channel: app.channel }).catch((error: unknown) => {
+      toast.show({ title: "Could not save Cursor launch location", message: errorMessage(error), variant: "error" })
+    })
+    toast.show({
+      message: `Cursor agents will run on ${mode === "remote" ? "Cursor Cloud" : "this PC"} (ctrl+l to toggle)`,
+      variant: "success",
+    })
+    openCursorMenu(dialog)
+  }
+
   function runItem(id: CursorMenuItemID) {
     if (id === "new") {
-      dialog.replace(() => <DialogCursorNew onBack={() => openCursorMenu(dialog)} send={dispatch.send} model={defaultModel()} />)
+      dialog.replace(() => <DialogCursorNew onBack={() => openCursorMenu(dialog)} send={dispatch.send} model={defaultModel()} defaultMode={defaultMode()} />)
       return
     }
     if (id === "model") {
@@ -180,12 +200,16 @@ export function DialogCursorMenu() {
       ))
       return
     }
+    if (id === "location") {
+      saveMode(defaultMode() === "remote" ? "local" : "remote")
+      return
+    }
     if (id === "agents") {
       dialog.replace(() => <DialogCursorAgents onBack={() => openCursorMenu(dialog)} send={dispatch.send} />)
       return
     }
     if (id === "ask") {
-      dialog.replace(() => <DialogCursorAsk onBack={() => openCursorMenu(dialog)} send={dispatch.send} model={defaultModel()} />)
+      dialog.replace(() => <DialogCursorAsk onBack={() => openCursorMenu(dialog)} send={dispatch.send} model={defaultModel()} defaultMode={defaultMode()} />)
       return
     }
     dialog.replace(() => (
@@ -206,21 +230,23 @@ export function DialogCursorMenu() {
 function DialogCursorModePicker(props: {
   title: string
   model?: string
+  defaultMode?: CursorLaunchMode
   onPick: (mode: "local" | "remote") => void
   onBack: () => void
 }) {
   return (
     <DialogSelect<"local" | "remote">
       title={props.title}
+      current={props.defaultMode}
       options={[
         {
-          title: "Local · edits here live",
+          title: `Local · edits here live${props.defaultMode === "local" ? " (default)" : ""}`,
           description: "Runs the Cursor CLI in this folder",
           footer: props.model ? `Model: ${props.model}` : undefined,
           value: "local",
         },
         {
-          title: "Cloud · hosted agent",
+          title: `Cloud · hosted agent${props.defaultMode === "remote" ? " (default)" : ""}`,
           description: "Runs on Cursor Cloud Agents with a web URL",
           footer: props.model ? `Model: ${props.model}` : undefined,
           value: "remote",
@@ -232,7 +258,7 @@ function DialogCursorModePicker(props: {
   )
 }
 
-function DialogCursorNew(props: { onBack: () => void; send: (text: string) => Promise<void>; model?: string }) {
+function DialogCursorNew(props: { onBack: () => void; send: (text: string) => Promise<void>; model?: string; defaultMode?: CursorLaunchMode }) {
   const dialog = useDialog()
   const toast = useToast()
   return (
@@ -250,6 +276,7 @@ function DialogCursorNew(props: { onBack: () => void; send: (text: string) => Pr
           <DialogCursorModePicker
             title="Where should it run?"
             model={props.model}
+            defaultMode={props.defaultMode}
             onBack={props.onBack}
             onPick={(mode) => {
               void props
@@ -267,7 +294,7 @@ function DialogCursorNew(props: { onBack: () => void; send: (text: string) => Pr
   )
 }
 
-function DialogCursorAsk(props: { onBack: () => void; send: (text: string) => Promise<void>; model?: string }) {
+function DialogCursorAsk(props: { onBack: () => void; send: (text: string) => Promise<void>; model?: string; defaultMode?: CursorLaunchMode }) {
   const dialog = useDialog()
   const toast = useToast()
   return (
@@ -285,6 +312,7 @@ function DialogCursorAsk(props: { onBack: () => void; send: (text: string) => Pr
           <DialogCursorModePicker
             title="Where should it answer?"
             model={props.model}
+            defaultMode={props.defaultMode}
             onBack={props.onBack}
             onPick={(mode) => {
               void props
